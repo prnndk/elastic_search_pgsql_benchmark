@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ES vs PostgreSQL — Performance Benchmark</title>
+    <meta name="description" content="Compare Elasticsearch and PostgreSQL performance for read and write operations on product catalog data." />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+    <style>
+        /* ── Reset & Variables ──────────────────────────────── */
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+        :root {
+            --bg-primary: #0b0f19;
+            --bg-card: #131825;
+            --bg-card-hover: #1a2035;
+            --border: #1e293b;
+            --text-primary: #e2e8f0;
+            --text-secondary: #94a3b8;
+            --text-muted: #64748b;
+            --accent-es: #00bcd4;
+            --accent-es-glow: rgba(0, 188, 212, 0.15);
+            --accent-pg: #ff9800;
+            --accent-pg-glow: rgba(255, 152, 0, 0.15);
+            --accent-green: #22c55e;
+            --accent-red: #ef4444;
+            --gradient: linear-gradient(135deg, #00bcd4, #7c3aed);
+            --radius: 12px;
+            --shadow: 0 4px 24px rgba(0,0,0,0.4);
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+            line-height: 1.6;
+        }
+
+        /* ── Scrollbar ──────────────────────────────────────── */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: var(--bg-primary); }
+        ::-webkit-scrollbar-thumb { background: var(--text-muted); border-radius: 3px; }
+
+        /* ── Header ─────────────────────────────────────────── */
+        .header {
+            background: linear-gradient(180deg, rgba(0,188,212,0.08) 0%, transparent 100%);
+            border-bottom: 1px solid var(--border);
+            padding: 1.5rem 2rem;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 1rem;
+        }
+        .header h1 {
+            font-size: 1.6rem;
+            font-weight: 800;
+            background: var(--gradient);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            letter-spacing: -0.5px;
+        }
+        .header-links { display: flex; gap: 0.75rem; }
+        .header-links a {
+            padding: 0.45rem 1rem;
+            border-radius: 8px;
+            text-decoration: none;
+            font-size: 0.82rem;
+            font-weight: 600;
+            transition: all 0.2s;
+        }
+        .link-kibana {
+            background: var(--accent-es-glow);
+            color: var(--accent-es);
+            border: 1px solid rgba(0,188,212,0.25);
+        }
+        .link-kibana:hover { background: rgba(0,188,212,0.25); }
+        .link-pgadmin {
+            background: var(--accent-pg-glow);
+            color: var(--accent-pg);
+            border: 1px solid rgba(255,152,0,0.25);
+        }
+        .link-pgadmin:hover { background: rgba(255,152,0,0.25); }
+
+        /* ── Container ──────────────────────────────────────── */
+        .container { max-width: 1300px; margin: 0 auto; padding: 2rem; }
+
+        /* ── Cards ───────────────────────────────────────────── */
+        .card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 1.5rem;
+            margin-bottom: 1.5rem;
+            box-shadow: var(--shadow);
+            transition: border-color 0.3s;
+        }
+        .card:hover { border-color: rgba(0,188,212,0.3); }
+        .card-title {
+            font-size: 1.05rem;
+            font-weight: 700;
+            margin-bottom: 1rem;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+        .card-title .icon { font-size: 1.2rem; }
+
+        /* ── Grid ────────────────────────────────────────────── */
+        .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+        @media (max-width: 768px) { .grid-2 { grid-template-columns: 1fr; } }
+
+        /* ── Form Controls ──────────────────────────────────── */
+        .form-row { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; }
+        input[type="number"], input[type="text"] {
+            background: var(--bg-primary);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 0.6rem 1rem;
+            color: var(--text-primary);
+            font-family: inherit;
+            font-size: 0.9rem;
+            outline: none;
+            transition: border-color 0.2s;
+            width: 200px;
+        }
+        input:focus { border-color: var(--accent-es); }
+
+        /* ── Buttons ─────────────────────────────────────────── */
+        .btn {
+            padding: 0.6rem 1.2rem;
+            border: none;
+            border-radius: 8px;
+            font-family: inherit;
+            font-weight: 600;
+            font-size: 0.85rem;
+            cursor: pointer;
+            transition: all 0.2s;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.4rem;
+        }
+        .btn:active { transform: scale(0.97); }
+        .btn-es {
+            background: linear-gradient(135deg, #00bcd4, #0097a7);
+            color: #fff;
+            box-shadow: 0 2px 12px rgba(0,188,212,0.3);
+        }
+        .btn-es:hover { box-shadow: 0 4px 20px rgba(0,188,212,0.5); }
+        .btn-pg {
+            background: linear-gradient(135deg, #ff9800, #f57c00);
+            color: #fff;
+            box-shadow: 0 2px 12px rgba(255,152,0,0.3);
+        }
+        .btn-pg:hover { box-shadow: 0 4px 20px rgba(255,152,0,0.5); }
+        .btn-primary {
+            background: var(--gradient);
+            color: #fff;
+            box-shadow: 0 2px 12px rgba(124,58,237,0.3);
+        }
+        .btn-primary:hover { box-shadow: 0 4px 20px rgba(124,58,237,0.5); }
+        .btn-danger {
+            background: linear-gradient(135deg, #ef4444, #dc2626);
+            color: #fff;
+        }
+        .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+        /* ── Badges ───────────────────────────────────────────── */
+        .badge {
+            display: inline-block;
+            padding: 0.2rem 0.6rem;
+            border-radius: 6px;
+            font-size: 0.75rem;
+            font-weight: 700;
+        }
+        .badge-es { background: var(--accent-es-glow); color: var(--accent-es); }
+        .badge-pg { background: var(--accent-pg-glow); color: var(--accent-pg); }
+
+        /* ── Time Display ────────────────────────────────────── */
+        .time-display {
+            display: flex;
+            gap: 1.5rem;
+            margin-top: 1rem;
+            flex-wrap: wrap;
+        }
+        .time-box {
+            flex: 1;
+            min-width: 200px;
+            background: var(--bg-primary);
+            border-radius: 10px;
+            padding: 1rem 1.2rem;
+            text-align: center;
+            border: 1px solid var(--border);
+        }
+        .time-box .label {
+            font-size: 0.75rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-bottom: 0.3rem;
+        }
+        .time-box .value {
+            font-size: 1.8rem;
+            font-weight: 800;
+        }
+        .time-box .unit { font-size: 0.8rem; color: var(--text-muted); }
+        .time-es .label, .time-es .value { color: var(--accent-es); }
+        .time-pg .label, .time-pg .value { color: var(--accent-pg); }
+
+        /* ── Comparison Bar ──────────────────────────────────── */
+        .comparison-bars { margin-top: 1.2rem; }
+        .bar-group { margin-bottom: 1rem; }
+        .bar-group .bar-label {
+            font-size: 0.8rem;
+            font-weight: 600;
+            margin-bottom: 0.3rem;
+            color: var(--text-secondary);
+        }
+        .bar-track {
+            width: 100%;
+            height: 28px;
+            background: var(--bg-primary);
+            border-radius: 8px;
+            overflow: hidden;
+            position: relative;
+            border: 1px solid var(--border);
+        }
+        .bar-fill {
+            height: 100%;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            padding: 0 0.8rem;
+            font-size: 0.75rem;
+            font-weight: 700;
+            color: #fff;
+            transition: width 0.8s cubic-bezier(0.4, 0, 0.2, 1);
+            white-space: nowrap;
+        }
+        .bar-es { background: linear-gradient(90deg, #00bcd4, #0097a7); }
+        .bar-pg { background: linear-gradient(90deg, #ff9800, #f57c00); }
+
+        /* ── Table ───────────────────────────────────────────── */
+        .data-table-wrapper {
+            max-height: 400px;
+            overflow-y: auto;
+            border-radius: 8px;
+            border: 1px solid var(--border);
+            margin-top: 1rem;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.85rem;
+        }
+        thead { position: sticky; top: 0; z-index: 1; }
+        th {
+            background: var(--bg-primary);
+            padding: 0.7rem 1rem;
+            text-align: left;
+            font-weight: 600;
+            color: var(--text-secondary);
+            border-bottom: 1px solid var(--border);
+        }
+        td {
+            padding: 0.6rem 1rem;
+            border-bottom: 1px solid rgba(30,41,59,0.5);
+            color: var(--text-primary);
+        }
+        tr:hover td { background: var(--bg-card-hover); }
+
+        /* ── Status / Loader ─────────────────────────────────── */
+        .status {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            margin-top: 0.5rem;
+            min-height: 1.2rem;
+        }
+        .spinner {
+            display: inline-block;
+            width: 14px; height: 14px;
+            border: 2px solid var(--text-muted);
+            border-top-color: var(--accent-es);
+            border-radius: 50%;
+            animation: spin 0.6s linear infinite;
+            vertical-align: middle;
+            margin-right: 0.4rem;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* ── Winner Banner ──────────────────────────────────── */
+        .winner {
+            margin-top: 0.6rem;
+            padding: 0.5rem 1rem;
+            border-radius: 8px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            background: rgba(34,197,94,0.1);
+            border: 1px solid rgba(34,197,94,0.3);
+            color: var(--accent-green);
+        }
+
+        /* ── Animations ─────────────────────────────────────── */
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(8px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .fade-in { animation: fadeIn 0.4s ease forwards; }
+    </style>
+</head>
+<body>
+
+<!-- ── HEADER ─────────────────────────────────────────────── -->
+<header class="header">
+    <h1>⚡ ES vs PostgreSQL Benchmark</h1>
+    <div class="header-links">
+        <a href="http://localhost:5601" target="_blank" class="link-kibana">📊 Kibana</a>
+        <a href="http://localhost:5050" target="_blank" class="link-pgadmin">🐘 pgAdmin</a>
+    </div>
+</header>
+
+<div class="container">
+
+    <!-- ── 1. GENERATE DATA ──────────────────────────────── -->
+    <div class="card" id="generate-card">
+        <div class="card-title"><span class="icon">🏭</span> Generate Data</div>
+        <div class="form-row">
+            <input type="number" id="genCount" value="500" min="1" max="50000" />
+            <button class="btn btn-primary" onclick="generateData()">Generate Products</button>
+            <button class="btn btn-danger" onclick="clearAll()">🗑 Clear All Data</button>
+        </div>
+        <div class="status" id="genStatus"></div>
+    </div>
+
+    <!-- ── 2. BULK INSERT ────────────────────────────────── -->
+    <div class="card" id="insert-card">
+        <div class="card-title"><span class="icon">💾</span> Bulk Insert</div>
+        <p style="font-size:0.85rem;color:var(--text-secondary);margin-bottom:0.8rem;">
+            Insert the generated data into both engines and compare write speed.
+        </p>
+        <button class="btn btn-primary" id="btnInsert" onclick="bulkInsert()" disabled>Insert into Both Engines</button>
+        <div class="time-display" id="insertTimes" style="display:none;">
+            <div class="time-box time-es">
+                <div class="label">Elasticsearch</div>
+                <div class="value" id="insertTimeEs">—</div>
+                <div class="unit">ms</div>
+            </div>
+            <div class="time-box time-pg">
+                <div class="label">PostgreSQL</div>
+                <div class="value" id="insertTimePg">—</div>
+                <div class="unit">ms</div>
+            </div>
+        </div>
+        <div id="insertWinner" style="display:none;"></div>
+        <div class="status" id="insertStatus"></div>
+    </div>
+
+    <!-- ── 3. SEARCH ─────────────────────────────────────── -->
+    <div class="card" id="search-card">
+        <div class="card-title"><span class="icon">🔍</span> Search Data</div>
+        <div class="form-row">
+            <input type="text" id="searchQuery" placeholder="Enter search query…" />
+            <button class="btn btn-primary" onclick="searchData()">Search Both</button>
+        </div>
+        <div class="time-display" id="searchTimes" style="display:none;">
+            <div class="time-box time-es">
+                <div class="label">Elasticsearch</div>
+                <div class="value" id="searchTimeEs">—</div>
+                <div class="unit">ms</div>
+            </div>
+            <div class="time-box time-pg">
+                <div class="label">PostgreSQL</div>
+                <div class="value" id="searchTimePg">—</div>
+                <div class="unit">ms</div>
+            </div>
+        </div>
+        <div id="searchWinner" style="display:none;"></div>
+        <div class="grid-2" id="searchResults" style="display:none;">
+            <div>
+                <h4 style="margin:1rem 0 0.5rem;"><span class="badge badge-es">Elasticsearch</span> Results (<span id="searchCountEs">0</span>)</h4>
+                <div class="data-table-wrapper"><table><thead><tr><th>#</th><th>Name</th><th>Description</th></tr></thead><tbody id="searchTableEs"></tbody></table></div>
+            </div>
+            <div>
+                <h4 style="margin:1rem 0 0.5rem;"><span class="badge badge-pg">PostgreSQL</span> Results (<span id="searchCountPg">0</span>)</h4>
+                <div class="data-table-wrapper"><table><thead><tr><th>#</th><th>Name</th><th>Description</th></tr></thead><tbody id="searchTablePg"></tbody></table></div>
+            </div>
+        </div>
+        <div class="status" id="searchStatus"></div>
+    </div>
+
+    <!-- ── 4. TOP 50 ─────────────────────────────────────── -->
+    <div class="card" id="top50-card">
+        <div class="card-title"><span class="icon">🏆</span> Top 50 Data</div>
+        <button class="btn btn-primary" onclick="fetchTop50()">Fetch Top 50 from Both</button>
+        <div class="time-display" id="top50Times" style="display:none;">
+            <div class="time-box time-es">
+                <div class="label">Elasticsearch</div>
+                <div class="value" id="top50TimeEs">—</div>
+                <div class="unit">ms</div>
+            </div>
+            <div class="time-box time-pg">
+                <div class="label">PostgreSQL</div>
+                <div class="value" id="top50TimePg">—</div>
+                <div class="unit">ms</div>
+            </div>
+        </div>
+        <div id="top50Winner" style="display:none;"></div>
+        <div class="grid-2" id="top50Results" style="display:none;">
+            <div>
+                <h4 style="margin:1rem 0 0.5rem;"><span class="badge badge-es">Elasticsearch</span></h4>
+                <div class="data-table-wrapper"><table><thead><tr><th>#</th><th>Name</th><th>Description</th></tr></thead><tbody id="top50TableEs"></tbody></table></div>
+            </div>
+            <div>
+                <h4 style="margin:1rem 0 0.5rem;"><span class="badge badge-pg">PostgreSQL</span></h4>
+                <div class="data-table-wrapper"><table><thead><tr><th>#</th><th>Name</th><th>Description</th></tr></thead><tbody id="top50TablePg"></tbody></table></div>
+            </div>
+        </div>
+        <div class="status" id="top50Status"></div>
+    </div>
+
+    <!-- ── 5. BENCHMARK ──────────────────────────────────── -->
+    <div class="card" id="benchmark-card">
+        <div class="card-title"><span class="icon">📈</span> Full Benchmark (1 000 records)</div>
+        <p style="font-size:0.85rem;color:var(--text-secondary);margin-bottom:0.8rem;">
+            Generates 1 000 products, inserts them, then runs a search — all timed per engine.
+        </p>
+        <button class="btn btn-primary" onclick="runBenchmark()">Run Benchmark</button>
+        <div class="comparison-bars" id="benchBars" style="display:none;">
+            <div class="bar-group">
+                <div class="bar-label">Write Time (ms)</div>
+                <div style="display:flex;gap:0.5rem;flex-direction:column;">
+                    <div class="bar-track"><div class="bar-fill bar-es" id="benchWriteEs" style="width:0%">ES: —</div></div>
+                    <div class="bar-track"><div class="bar-fill bar-pg" id="benchWritePg" style="width:0%">PG: —</div></div>
+                </div>
+            </div>
+            <div class="bar-group">
+                <div class="bar-label">Read Time (ms)</div>
+                <div style="display:flex;gap:0.5rem;flex-direction:column;">
+                    <div class="bar-track"><div class="bar-fill bar-es" id="benchReadEs" style="width:0%">ES: —</div></div>
+                    <div class="bar-track"><div class="bar-fill bar-pg" id="benchReadPg" style="width:0%">PG: —</div></div>
+                </div>
+            </div>
+        </div>
+        <div id="benchWinner" style="display:none;"></div>
+        <div class="status" id="benchStatus"></div>
+    </div>
+
+</div>
+
+<script>
+    // ── Config ──────────────────────────────────────────────
+    const API_ES = '/api/es';
+    const API_PG = '/api/pg';
+
+    let generatedProducts = [];
+
+    // ── Helpers ─────────────────────────────────────────────
+    function setStatus(id, html) { document.getElementById(id).innerHTML = html; }
+    function loading(msg) { return `<span class="spinner"></span> ${msg}`; }
+
+    function winnerBanner(esMs, pgMs, section) {
+        const el = document.getElementById(section);
+        if (esMs < pgMs) {
+            const pct = ((1 - esMs / pgMs) * 100).toFixed(1);
+            el.innerHTML = `🏆 Elasticsearch is <strong>${pct}%</strong> faster`;
+        } else if (pgMs < esMs) {
+            const pct = ((1 - pgMs / esMs) * 100).toFixed(1);
+            el.innerHTML = `🏆 PostgreSQL is <strong>${pct}%</strong> faster`;
+        } else {
+            el.innerHTML = `🤝 Both engines performed equally`;
+        }
+        el.className = 'winner fade-in';
+        el.style.display = 'block';
+    }
+
+    function fillTable(tbodyId, rows) {
+        const tbody = document.getElementById(tbodyId);
+        tbody.innerHTML = rows.map((r, i) =>
+            `<tr><td>${i + 1}</td><td>${esc(r.name)}</td><td>${esc(r.description)}</td></tr>`
+        ).join('');
+    }
+
+    function esc(s) {
+        const d = document.createElement('div');
+        d.textContent = s;
+        return d.innerHTML;
+    }
+
+    async function api(base, path, opts = {}) {
+        const res = await fetch(`${base}${path}`, opts);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+    }
+
+    // ── 1. Generate ─────────────────────────────────────────
+    async function generateData() {
+        const count = parseInt(document.getElementById('genCount').value) || 100;
+        setStatus('genStatus', loading(`Generating ${count} products…`));
+        try {
+            const data = await api(API_ES, '/generate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ count }),
+            });
+            generatedProducts = data.products;
+            document.getElementById('btnInsert').disabled = false;
+            setStatus('genStatus', `✅ Generated <strong>${data.count}</strong> products. Ready to insert.`);
+        } catch (e) {
+            setStatus('genStatus', `❌ ${e.message}`);
+        }
+    }
+
+    // ── 2. Bulk Insert ──────────────────────────────────────
+    async function bulkInsert() {
+        if (!generatedProducts.length) return;
+        setStatus('insertStatus', loading('Inserting into both engines…'));
+        document.getElementById('insertTimes').style.display = 'flex';
+        document.getElementById('insertWinner').style.display = 'none';
+
+        try {
+            const body = JSON.stringify({ products: generatedProducts });
+            const opts = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body };
+
+            const [esRes, pgRes] = await Promise.all([
+                api(API_ES, '/bulk-insert', opts),
+                api(API_PG, '/bulk-insert', { ...opts, body }),
+            ]);
+
+            document.getElementById('insertTimeEs').textContent = esRes.time_ms;
+            document.getElementById('insertTimePg').textContent = pgRes.time_ms;
+            winnerBanner(esRes.time_ms, pgRes.time_ms, 'insertWinner');
+            setStatus('insertStatus', `✅ Inserted ${esRes.inserted} records into each engine.`);
+        } catch (e) {
+            setStatus('insertStatus', `❌ ${e.message}`);
+        }
+    }
+
+    // ── 3. Search ───────────────────────────────────────────
+    async function searchData() {
+        const q = document.getElementById('searchQuery').value.trim();
+        if (!q) return;
+        setStatus('searchStatus', loading(`Searching "${q}"…`));
+        document.getElementById('searchTimes').style.display = 'flex';
+        document.getElementById('searchResults').style.display = 'grid';
+        document.getElementById('searchWinner').style.display = 'none';
+
+        try {
+            const [esRes, pgRes] = await Promise.all([
+                api(API_ES, `/search?q=${encodeURIComponent(q)}`),
+                api(API_PG, `/search?q=${encodeURIComponent(q)}`),
+            ]);
+
+            document.getElementById('searchTimeEs').textContent = esRes.time_ms;
+            document.getElementById('searchTimePg').textContent = pgRes.time_ms;
+            document.getElementById('searchCountEs').textContent = esRes.total;
+            document.getElementById('searchCountPg').textContent = pgRes.total;
+            fillTable('searchTableEs', esRes.results);
+            fillTable('searchTablePg', pgRes.results);
+            winnerBanner(esRes.time_ms, pgRes.time_ms, 'searchWinner');
+            setStatus('searchStatus', '✅ Search complete.');
+        } catch (e) {
+            setStatus('searchStatus', `❌ ${e.message}`);
+        }
+    }
+
+    // ── 4. Top 50 ───────────────────────────────────────────
+    async function fetchTop50() {
+        setStatus('top50Status', loading('Fetching top 50…'));
+        document.getElementById('top50Times').style.display = 'flex';
+        document.getElementById('top50Results').style.display = 'grid';
+        document.getElementById('top50Winner').style.display = 'none';
+
+        try {
+            const [esRes, pgRes] = await Promise.all([
+                api(API_ES, '/top50'),
+                api(API_PG, '/top50'),
+            ]);
+
+            document.getElementById('top50TimeEs').textContent = esRes.time_ms;
+            document.getElementById('top50TimePg').textContent = pgRes.time_ms;
+            fillTable('top50TableEs', esRes.results);
+            fillTable('top50TablePg', pgRes.results);
+            winnerBanner(esRes.time_ms, pgRes.time_ms, 'top50Winner');
+            setStatus('top50Status', '✅ Top 50 loaded.');
+        } catch (e) {
+            setStatus('top50Status', `❌ ${e.message}`);
+        }
+    }
+
+    // ── 5. Benchmark ────────────────────────────────────────
+    async function runBenchmark() {
+        setStatus('benchStatus', loading('Running full benchmark (1 000 records)…'));
+        document.getElementById('benchBars').style.display = 'block';
+        document.getElementById('benchWinner').style.display = 'none';
+
+        try {
+            const [esRes, pgRes] = await Promise.all([
+                api(API_ES, '/benchmark'),
+                api(API_PG, '/benchmark'),
+            ]);
+
+            const maxWrite = Math.max(esRes.write.time_ms, pgRes.write.time_ms) || 1;
+            const maxRead  = Math.max(esRes.read.time_ms,  pgRes.read.time_ms)  || 1;
+
+            const setBar = (id, ms, max) => {
+                const el = document.getElementById(id);
+                const pct = Math.max((ms / max) * 100, 8);
+                el.style.width = pct + '%';
+                el.textContent = `${id.includes('Es') ? 'ES' : 'PG'}: ${ms} ms`;
+            };
+
+            setTimeout(() => {
+                setBar('benchWriteEs', esRes.write.time_ms, maxWrite);
+                setBar('benchWritePg', pgRes.write.time_ms, maxWrite);
+                setBar('benchReadEs',  esRes.read.time_ms,  maxRead);
+                setBar('benchReadPg',  pgRes.read.time_ms,  maxRead);
+            }, 100);
+
+            // Overall winner based on total time
+            const esTotal = esRes.write.time_ms + esRes.read.time_ms;
+            const pgTotal = pgRes.write.time_ms + pgRes.read.time_ms;
+            winnerBanner(esTotal, pgTotal, 'benchWinner');
+            setStatus('benchStatus', '✅ Benchmark complete.');
+        } catch (e) {
+            setStatus('benchStatus', `❌ ${e.message}`);
+        }
+    }
+
+    // ── Clear All ───────────────────────────────────────────
+    async function clearAll() {
+        setStatus('genStatus', loading('Clearing all data…'));
+        try {
+            await Promise.all([
+                api(API_ES, '/clear', { method: 'DELETE' }),
+                api(API_PG, '/clear', { method: 'DELETE' }),
+            ]);
+            generatedProducts = [];
+            document.getElementById('btnInsert').disabled = true;
+            setStatus('genStatus', '✅ All data cleared from both engines.');
+        } catch (e) {
+            setStatus('genStatus', `❌ ${e.message}`);
+        }
+    }
+</script>
+</body>
+</html>
